@@ -1,0 +1,291 @@
+<!-- Deterministic local password generator (single file, no network) -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>ローカル パスワード生成</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#667085; --line:#d9dde5; --accent:#2f5bea; --ok:#12805c; --warn:#b54708; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --fg:#e6e9ef; --muted:#98a1b2; --line:#333a46; --accent:#7c9bff; --ok:#4cc38a; --warn:#f0a35e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); font-weight: 600; letter-spacing: .03em; }
+  label.field { display:block; margin-bottom: 10px; }
+  label.field span { display:block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  input[type=text], input[type=password], input[type=number] {
+    width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px;
+    background: transparent; color: var(--fg); font: inherit; font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display:flex; gap: 8px; align-items: center; }
+  .row > input { flex: 1; }
+  button { font: inherit; padding: 8px 14px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; white-space: nowrap; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .classes { display:flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 12px; }
+  .symbols { display:grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
+  .sym { display:flex; align-items:center; justify-content:center; gap:4px; border:1px solid var(--line); border-radius:6px; padding:4px 0; font-family: ui-monospace, Menlo, Consolas, monospace; cursor:pointer; user-select:none; }
+  .sym:has(input:checked) { border-color: var(--accent); }
+  .sym input { margin: 0; }
+  .tools { display:flex; gap: 8px; margin: 8px 0 10px; flex-wrap: wrap; }
+  .tools button { padding: 4px 10px; font-size: 13px; }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #out { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 18px; word-break: break-all; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; min-height: 52px; margin-bottom: 10px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .status { font-size: 13px; min-height: 1.4em; }
+  .status.ok { color: var(--ok); } .status.warn { color: var(--warn); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+</style>
+
+<main>
+  <h1>ローカル パスワード生成</h1>
+  <p class="sub">マスターパスワード → PBKDF2-SHA256（ハッシュ化） → HMAC ストリーム → 還元関数で文字セットへ写像。通信は一切行いません。同じ入力・同じ設定なら毎回同じ結果になります。</p>
+
+  <section>
+    <h2>入力</h2>
+    <label class="field"><span>マスターパスワード（自分で考えたもの）</span>
+      <div class="row">
+        <input id="master" type="password" autocomplete="off" spellcheck="false">
+        <button id="toggle" type="button">表示</button>
+      </div>
+    </label>
+    <label class="field"><span>サービス名（任意の文字列・日本語可）</span>
+      <input id="site" type="text" autocomplete="off" spellcheck="false" placeholder="例: github.com / amazon.co.jp / 社内VPN">
+    </label>
+    <div class="muted" style="margin:-4px 0 10px">
+      ・同じマスターでも、サービス名が1文字でも違えば全く別のパスワードになります。<br>
+      ・前後の空白は無視、全角英数字は半角に、英大文字は小文字に揃えてから使います（<code>GitHub.com</code> と <code>github.com</code> は同じ扱い）。<br>
+      ・<code>www.</code> の有無、<code>github</code> と <code>github.com</code> などの表記ゆれは<b>別サービス扱い</b>です。推奨は「<code>www.</code> を除いたドメイン名」で統一すること。<br>
+      ・使用される値: <code id="siteNorm">（空）</code>
+    </div>
+    <div class="grid2">
+      <label class="field"><span>文字数（4〜128）</span><input id="length" type="number" min="4" max="128" value="16"></label>
+      <label class="field"><span>カウンタ（漏洩時の変更用。1→2…）</span><input id="counter" type="number" min="1" value="1"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>利用可能な文字</h2>
+    <div class="classes">
+      <label><input type="checkbox" id="useUpper" checked> 英大文字 A–Z</label>
+      <label><input type="checkbox" id="useLower" checked> 英小文字 a–z</label>
+      <label><input type="checkbox" id="useDigit" checked> 数字 0–9</label>
+      <label><input type="checkbox" id="noAmbig"> 紛らわしい文字を除外（0 O o 1 l I）</label>
+    </div>
+    <div class="muted">使える記号（チェックした記号のみ使用）</div>
+    <div class="tools">
+      <button type="button" id="symAll">基本記号すべて</button>
+      <button type="button" id="symNone">記号なし</button>
+    </div>
+    <div class="symbols" id="symbols"></div>
+    <details style="margin-top:10px">
+      <summary>その他の記号（サイトが明示的に許可している場合のみ）</summary>
+      <p class="muted" style="margin:6px 0">引用符・バックスラッシュ・山括弧などは、入力欄やシステムによって拒否・誤処理されやすいため通常は不要です。</p>
+      <div class="symbols" id="symbolsExtra"></div>
+    </details>
+    <p class="muted">選んだ種類（英大・英小・数字・記号）からは必ず1文字以上含めます。</p>
+  </section>
+
+  <section>
+    <h2>出力</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button class="primary" id="gen" type="button">生成</button>
+      <button id="copy" type="button" disabled>コピー</button>
+      <button id="clear" type="button">クリア</button>
+    </div>
+    <div id="out" aria-live="polite"></div>
+    <div id="status" class="status"></div>
+    <details>
+      <summary>詳細設定・仕組み</summary>
+      <label class="field" style="margin-top:10px"><span>PBKDF2 反復回数（変えると結果も変わります。既定 600000）</span>
+        <input id="iter" type="number" min="1000" step="1000" value="600000">
+      </label>
+      <p class="muted">
+        0. 正規化: マスターは Unicode NFC、サービス名は NFKC → 前後空白除去 → 小文字化<br>
+        1. <code>key =PBKDF2-HMAC-SHA256(master, salt="pwgen-v1|" + サイト名, 反復回数, 256bit)</code><br>
+        2. <code>stream = HMAC-SHA256(key, "v1|" + カウンタ + "|" + 文字数 + "|" + 文字セット + "|" + ブロック番号)</code> を連結して疑似乱数バイト列を作る<br>
+        3. 還元関数: 1バイトずつ取り出し、偏りが出ないよう棄却サンプリング（<code>b &lt; 256 − 256 mod n</code> のときだけ <code>b mod n</code> を採用）で文字に変換<br>
+        4. 選んだ各文字種から1文字ずつ確保 → 残りを全文字セットから → 同じストリームで Fisher–Yates シャッフル<br>
+        文字セット・文字数・カウンタも結果に影響するので、サイトごとの設定はメモしておいてください（パスワード自体は保存不要）。
+      </p>
+    </details>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const LOWER = "abcdefghijklmnopqrstuvwxyz";
+const DIGIT = "0123456789";
+const SYMBOLS = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+const SAFE_SYMBOLS = "!#$%&*+-=?@_";
+const AMBIGUOUS = "0Oo1lI";
+const enc = new TextEncoder();
+const $ = (id) => document.getElementById(id);
+
+// Build one checkbox per symbol: common symbols in the main grid, the rest folded away.
+const symBox = $("symbols");
+const symBoxExtra = $("symbolsExtra");
+for (const ch of SYMBOLS) {
+  const safe = SAFE_SYMBOLS.includes(ch);
+  const lab = document.createElement("label");
+  lab.className = "sym";
+  lab.title = "U+" + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0");
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.value = ch;
+  cb.checked = safe;
+  lab.append(cb, document.createTextNode(ch));
+  (safe ? symBox : symBoxExtra).append(lab);
+}
+const symInputs = () => [...document.querySelectorAll(".symbols input")];
+$("symAll").onclick = () => symInputs().forEach((c) => (c.checked = SAFE_SYMBOLS.includes(c.value)));
+$("symNone").onclick = () => symInputs().forEach((c) => (c.checked = false));
+
+// Normalization keeps output stable across keyboards, IMEs and OSes.
+const normSite = (s) => s.normalize("NFKC").trim().toLowerCase();
+const normMaster = (s) => s.normalize("NFC");
+$("site").addEventListener("input", () => {
+  const v = normSite($("site").value);
+  $("siteNorm").textContent = v ? v : "（空）";
+});
+
+$("toggle").onclick = () => {
+  const m = $("master");
+  const show = m.type === "password";
+  m.type = show ? "text" : "password";
+  $("toggle").textContent = show ? "隠す" : "表示";
+};
+
+// Collect selected character classes (each class is a string of allowed chars).
+function getClasses() {
+  const strip = (s) => ($("noAmbig").checked ? [...s].filter((c) => !AMBIGUOUS.includes(c)).join("") : s);
+  const classes = [];
+  if ($("useUpper").checked) classes.push(strip(UPPER));
+  if ($("useLower").checked) classes.push(strip(LOWER));
+  if ($("useDigit").checked) classes.push(strip(DIGIT));
+  // Keep canonical SYMBOLS order so the result does not depend on UI layout.
+  const picked = new Set(symInputs().filter((c) => c.checked).map((c) => c.value));
+  const syms = [...SYMBOLS].filter((c) => picked.has(c)).join("");
+  if (syms) classes.push(syms);
+  return classes.filter((c) => c.length > 0);
+}
+
+// Pseudo-random byte stream: HMAC-SHA256(key, info || blockIndex), 32 bytes per block.
+class ByteStream {
+  constructor(hmacKey, info) { this.key = hmacKey; this.info = info; this.block = 0; this.buf = new Uint8Array(0); this.pos = 0; }
+  async next() {
+    if (this.pos >= this.buf.length) {
+      const msg = enc.encode(this.info + "|" + this.block++);
+      this.buf = new Uint8Array(await crypto.subtle.sign("HMAC", this.key, msg));
+      this.pos = 0;
+    }
+    return this.buf[this.pos++];
+  }
+  // Reduction function: unbiased integer in [0, n) via rejection sampling (n <= 256).
+  async below(n) {
+    if (n < 1 || n > 256) throw new Error("range out of bounds");
+    const limit = 256 - (256 % n);
+    for (;;) {
+      const b = await this.next();
+      if (b < limit) return b % n;
+    }
+  }
+}
+
+async function derive(master, site, iterations) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(master), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: enc.encode("pwgen-v1|" + site), iterations },
+    base, 256);
+  return crypto.subtle.importKey("raw", bits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
+async function generate({ master, site, length, counter, iterations, classes }) {
+  const all = [...new Set(classes.join(""))].join("");
+  const key = await derive(master, site, iterations);
+  const info = "v1|" + counter + "|" + length + "|" + classes.join("\u0000");
+  const s = new ByteStream(key, info);
+  const out = [];
+  for (const c of classes) out.push(c[await s.below(c.length)]);   // one from each class
+  while (out.length < length) out.push(all[await s.below(all.length)]);
+  for (let i = out.length - 1; i > 0; i--) {                      // Fisher-Yates shuffle
+    const j = await s.below(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return { password: out.join(""), poolSize: all.length };
+}
+
+function setStatus(msg, cls = "") { const el = $("status"); el.textContent = msg; el.className = "status " + cls; }
+
+$("gen").onclick = async () => {
+  if (!window.crypto || !crypto.subtle) {
+    setStatus("このブラウザ環境では Web Crypto API が使えません（Chrome/Edge/Firefox で直接ファイルを開いてください）。", "warn");
+    return;
+  }
+  const master = normMaster($("master").value);
+  const site = normSite($("site").value);
+  const length = parseInt($("length").value, 10);
+  const counter = parseInt($("counter").value, 10);
+  const iterations = parseInt($("iter").value, 10);
+  const classes = getClasses();
+
+  if (!master) return setStatus("マスターパスワードを入力してください。", "warn");
+  if (!(length >= 4 && length <= 128)) return setStatus("文字数は 4〜128 で指定してください。", "warn");
+  if (!(counter >= 1)) return setStatus("カウンタは 1 以上で指定してください。", "warn");
+  if (!(iterations >= 1000)) return setStatus("反復回数は 1000 以上で指定してください。", "warn");
+  if (classes.length === 0) return setStatus("利用する文字を1種類以上選んでください。", "warn");
+  if (classes.length > length) return setStatus("文字数が選択した文字種の数より少ないです。", "warn");
+
+  $("gen").disabled = true;
+  setStatus("生成中…（PBKDF2 計算に少し時間がかかります）");
+  try {
+    const t0 = performance.now();
+    const { password, poolSize } = await generate({ master, site, length, counter, iterations, classes });
+    $("out").textContent = password;
+    $("copy").disabled = false;
+    const bits = (length * Math.log2(poolSize)).toFixed(0);
+    setStatus(`生成しました（使用文字数 ${poolSize} 種 × ${length} 文字 ≈ 最大 ${bits} bit／${Math.round(performance.now() - t0)} ms）。実際の強度はマスターパスワードの強さが上限です。`, "ok");
+  } catch (e) {
+    setStatus("エラー: " + e.message, "warn");
+  } finally {
+    $("gen").disabled = false;
+  }
+};
+
+$("master").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gen").click(); });
+$("site").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gen").click(); });
+
+let clipTimer = null;
+$("copy").onclick = async () => {
+  const pw = $("out").textContent;
+  try {
+    await navigator.clipboard.writeText(pw);
+    setStatus("コピーしました。30秒後にクリップボードを消去します。", "ok");
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(async () => {
+      try { if ((await navigator.clipboard.readText()) === pw) await navigator.clipboard.writeText(""); } catch (_) { /* read may be denied */ }
+      setStatus("クリップボードを消去しました（読み取り権限がない場合は消去されないことがあります）。");
+    }, 30000);
+  } catch (_) {
+    // Fallback: select the text so the user can copy manually.
+    const r = document.createRange(); r.selectNodeContents($("out"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    setStatus("自動コピーできませんでした。選択状態にしたので Ctrl+C でコピーしてください。", "warn");
+  }
+};
+
+$("clear").onclick = () => {
+  $("master").value = ""; $("out").textContent = ""; $("copy").disabled = true; setStatus("");
+};
+
+// Expose core for testing only when running outside a browser page.
+if (typeof module !== "undefined") module.exports = { generate };
+</script>
