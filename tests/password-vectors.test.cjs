@@ -38,7 +38,7 @@ runInNewContext(script[1], {
   module: sandboxModule,
 });
 
-const { generate, normMaster, normSite } = sandboxModule.exports;
+const { DEFAULT_COUNTER, DEFAULT_ITERATIONS, generate, normMaster, normSite } = sandboxModule.exports;
 const master = "correct horse battery staple";
 const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const lower = "abcdefghijklmnopqrstuvwxyz";
@@ -46,6 +46,12 @@ const digits = "0123456789";
 const symbols = "!#$%&*+-=?@_";
 const withoutAmbiguous = (characters) =>
   [...characters].filter((character) => !"0Oo1lI".includes(character)).join("");
+
+test("configurable defaults initialize their controls", () => {
+  assert.equal(Number(elements.get("counter").value), DEFAULT_COUNTER);
+  assert.equal(Number(elements.get("iter").value), DEFAULT_ITERATIONS);
+  assert.equal(String(elements.get("defaultIterations").textContent), String(DEFAULT_ITERATIONS));
+});
 
 const vectors = [
   {

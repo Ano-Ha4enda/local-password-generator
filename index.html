@@ -66,7 +66,7 @@
     </div>
     <div class="grid2">
       <label class="field"><span>文字数（4〜128）</span><input id="length" type="number" min="4" max="128" value="16"></label>
-      <label class="field"><span>カウンタ（漏洩時の変更用。1→2…）</span><input id="counter" type="number" min="1" value="1"></label>
+      <label class="field"><span>カウンタ（漏洩時の変更用。1→2…）</span><input id="counter" type="number" min="1"></label>
     </div>
   </section>
 
@@ -103,8 +103,8 @@
     <div id="status" class="status"></div>
     <details>
       <summary>詳細設定・仕組み</summary>
-      <label class="field" style="margin-top:10px"><span>PBKDF2 反復回数（変えると結果も変わります。既定 600000）</span>
-        <input id="iter" type="number" min="1000" step="1000" value="600000">
+      <label class="field" style="margin-top:10px"><span>PBKDF2 反復回数（変えると結果も変わります。既定 <code id="defaultIterations"></code>）</span>
+        <input id="iter" type="number" min="1000" step="1000">
       </label>
       <p class="muted">
         0. 正規化: マスターは Unicode NFC、サービス名は NFKC → 前後空白除去 → 小文字化<br>
@@ -121,6 +121,9 @@
 <script>
 "use strict";
 
+const DEFAULT_COUNTER = 1;
+const DEFAULT_ITERATIONS = 600000;
+
 const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const LOWER = "abcdefghijklmnopqrstuvwxyz";
 const DIGIT = "0123456789";
@@ -129,6 +132,10 @@ const SAFE_SYMBOLS = "!#$%&*+-=?@_";
 const AMBIGUOUS = "0Oo1lI";
 const enc = new TextEncoder();
 const $ = (id) => document.getElementById(id);
+
+$("counter").value = DEFAULT_COUNTER;
+$("iter").value = DEFAULT_ITERATIONS;
+$("defaultIterations").textContent = DEFAULT_ITERATIONS;
 
 // Build one checkbox per symbol: common symbols in the main grid, the rest folded away.
 const symBox = $("symbols");
@@ -287,5 +294,5 @@ $("clear").onclick = () => {
 };
 
 // Expose core for testing only when running outside a browser page.
-if (typeof module !== "undefined") module.exports = { generate, normMaster, normSite };
+if (typeof module !== "undefined") module.exports = { DEFAULT_COUNTER, DEFAULT_ITERATIONS, generate, normMaster, normSite };
 </script>
